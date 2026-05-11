@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omnivision.local/schemas/v1/omnivision.schema.json",
+  "title": "OMNIVISION Module 5 Output",
+  "type": "object",
+  "required": [
+    "metadata", "layout", "typography", "colors", "effects",
+    "subject", "composition", "blocks", "depth_map", "embeddings", "metrics"
+  ],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "required": ["id", "category", "resolution", "aspect_ratio", "created_date"],
+      "properties": {
+        "id": { "type": "string" },
+        "category": { "type": "string", "enum": ["banner", "landing", "social", "poster", "packaging", "unknown"] },
+        "designer": { "type": ["string", "null"] },
+        "approved_by": { "type": ["string", "null"] },
+        "created_date": { "type": "string", "format": "date-time" },
+        "aspect_ratio": { "type": "string" },
+        "resolution": {
+          "type": "object",
+          "properties": {
+            "width": { "type": "integer", "minimum": 1 },
+            "height": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["width", "height"]
+        }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "properties": {
+        "grid": { "type": "string" },
+        "spacing_consistency": { "type": "number", "minimum": 0, "maximum": 1 },
+        "symmetry_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "negative_space_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "block_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "typography": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "font_family": { "type": "string" },
+          "font_weight": { "type": "integer" },
+          "alignment": { "type": "string" },
+          "outline": { "type": "boolean" },
+          "shadow": { "type": "boolean" },
+          "tracking": { "type": "number" },
+          "line_height": { "type": "number" }
+        }
+      }
+    },
+    "colors": {
+      "type": "object",
+      "properties": {
+        "primary": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "secondary": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "palette": { "type": "array", "items": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" } },
+        "dominant": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "contrast_ratio": { "type": "number" },
+        "saturation": { "type": "number" },
+        "brightness": { "type": "number" }
+      }
+    },
+    "effects": {
+      "type": "object",
+      "properties": {
+        "glow": { "type": "boolean" },
+        "bloom": { "type": "boolean" },
+        "particles": { "type": "boolean" },
+        "reflections": { "type": "boolean" },
+        "shadow_softness": { "type": "number" },
+        "blur_amount": { "type": "number" },
+        "glassmorphism": { "type": "boolean" }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "properties": {
+        "pose": { "type": ["string", "null"] },
+        "face_angle": { "type": ["string", "null"] },
+        "lighting": { "type": ["string", "null"] },
+        "camera_angle": { "type": ["string", "null"] },
+        "emotion": { "type": ["string", "null"] },
+        "body_position": { "type": ["string", "null"] }
+      }
+    },
+    "composition": {
+      "type": "object",
+      "properties": {
+        "focus": { "type": "string", "enum": ["center", "left", "right", "top", "bottom", "rule_of_thirds", "asymmetric"] },
+        "balance": { "type": "string", "enum": ["symmetrical", "asymmetrical", "radial"] },
+        "depth_layers": { "type": "integer", "minimum": 1 },
+        "visual_hierarchy": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["block_id", "type", "x", "y", "width", "height"],
+        "properties": {
+          "block_id": { "type": "string" },
+          "type": {
+            "type": "string",
+            "enum": [
+              "headline", "subtitle", "cta", "pricing", "product", "logo",
+              "character", "button", "ui_card", "decoration", "overlay",
+              "particles", "background", "effects", "gradients"
+            ]
+          },
+          "x": { "type": "number", "minimum": 0 },
+          "y": { "type": "number", "minimum": 0 },
+          "width": { "type": "number", "minimum": 0 },
+          "height": { "type": "number", "minimum": 0 },
+          "z_index": { "type": "integer" },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "depth_map": {
+      "type": "object",
+      "properties": {
+        "available": { "type": "boolean" },
+        "layers": { "type": "integer" },
+        "method": { "type": "string" }
+      }
+    },
+    "embeddings": {
+      "type": "object",
+      "properties": {
+        "style_vector": { "type": "array", "items": { "type": "number" } },
+        "dim": { "type": "integer" },
+        "method": { "type": "string" }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "sharpness": { "type": "number" },
+        "noise_level": { "type": "number" },
+        "ocr_confidence": { "type": "number" },
+        "text_density": { "type": "number" },
+        "edge_density": { "type": "number" }
+      }
+    }
+  }
+}

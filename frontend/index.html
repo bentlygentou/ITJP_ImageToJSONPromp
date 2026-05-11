@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>OMNIVISION · Visual Intelligence Console</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<style>
+  :root { --bg: #0a0f1c; --panel: #111a2e; --line: #1f2a44; --accent: #4ea6ff; }
+  html, body { background: var(--bg); color: #dfefff; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .panel { background: var(--panel); border: 1px solid var(--line); }
+  .pill { background: #1c2845; border: 1px solid #2a3a5e; }
+  .mono { font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; }
+  .blockbox { position:absolute; border:1.5px solid; border-radius:3px; pointer-events:none; }
+  .blockbox span { position:absolute; top:-18px; left:0; background:#0a0f1c; color:#fff; font-size:10px; padding:1px 4px; border-radius:2px; }
+  details summary { cursor: pointer; user-select: none; }
+  .ck { display:inline-block; width:14px; height:14px; border-radius:3px; margin-right:8px; vertical-align:middle; }
+  .ck.done { background:#4ade80; }
+  .ck.todo { background:#374151; }
+  pre { white-space: pre-wrap; word-break: break-word; }
+  .scroll-thin::-webkit-scrollbar { width:8px; height:8px; }
+  .scroll-thin::-webkit-scrollbar-thumb { background:#2a3a5e; border-radius:4px; }
+</style>
+</head>
+<body x-data="omni()" x-init="boot()">
+
+<header class="border-b border-[var(--line)] px-6 py-3 flex items-center justify-between">
+  <div class="flex items-center gap-3">
+    <div class="w-8 h-8 rounded bg-gradient-to-br from-[#4ea6ff] to-[#a48bff]"></div>
+    <div>
+      <div class="font-bold text-lg leading-none">OMNIVISION</div>
+      <div class="text-xs text-slate-400">Visual Intelligence Platform · v1.0</div>
+    </div>
+  </div>
+  <div class="text-xs text-slate-400 mono">
+    <span x-text="'health: ' + health"></span> ·
+    <span x-text="'total: ' + (stats.total_images ?? 0)"></span> ·
+    <span x-text="'avg score: ' + (stats.average_final_score ?? '—')"></span>
+  </div>
+</header>
+
+<main class="grid grid-cols-12 gap-4 p-4">
+
+  <!-- LEFT: input + checklist + dashboard -->
+  <section class="col-span-3 space-y-4">
+
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2">1 · Input</div>
+      <label class="block border-2 border-dashed border-[var(--line)] rounded-md p-4 text-center cursor-pointer hover:border-[var(--accent)]">
+        <input type="file" accept="image/*" class="hidden" @change="onFile($event)" />
+        <div class="text-sm" x-text="file ? file.name : 'Click or drop an image (PNG/JPG, ≤20MB)'"></div>
+        <div class="text-xs text-slate-400 mt-1">Banner / Landing / Social / Poster / Packaging</div>
+      </label>
+      <select x-model="category" class="mt-2 w-full bg-[#0a0f1c] border border-[var(--line)] rounded px-2 py-1 text-sm">
+        <option value="unknown">category…</option>
+        <option value="banner">banner</option>
+        <option value="landing">landing</option>
+        <option value="social">social</option>
+        <option value="poster">poster</option>
+        <option value="packaging">packaging</option>
+      </select>
+      <button @click="analyze()"
+              :disabled="!file || running"
+              class="mt-3 w-full bg-[var(--accent)] disabled:opacity-40 text-[#0a0f1c] font-semibold py-2 rounded">
+        <span x-show="!running">Run pipeline</span>
+        <span x-show="running">Running…</span>
+      </button>
+      <div class="text-xs text-rose-400 mt-2" x-text="errorMsg"></div>
+    </div>
+
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2">2 · Checklist (M3)</div>
+      <template x-for="section in groupedChecklist()" :key="section.name">
+        <div class="mb-2">
+          <div class="text-xs uppercase text-slate-400 mb-1" x-text="section.name"></div>
+          <template x-for="item in section.items" :key="item.label">
+            <div class="text-sm">
+              <span class="ck" :class="item.done ? 'done' : 'todo'"></span>
+              <span x-text="item.label"></span>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2">3 · Dashboard (M13)</div>
+      <div class="text-xs text-slate-400">total images</div>
+      <div class="text-2xl mono" x-text="stats.total_images ?? 0"></div>
+      <div class="mt-3 text-xs text-slate-400">block-type histogram</div>
+      <div class="space-y-1 mt-1">
+        <template x-for="[t, n] in Object.entries(stats.block_type_histogram ?? {})" :key="t">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="w-24 truncate" x-text="t"></span>
+            <div class="flex-1 h-2 bg-[#0a0f1c] rounded">
+              <div class="h-2 bg-[var(--accent)] rounded" :style="`width:${Math.min(100, n*10)}%`"></div>
+            </div>
+            <span class="mono w-6 text-right" x-text="n"></span>
+          </div>
+        </template>
+      </div>
+    </div>
+  </section>
+
+  <!-- MIDDLE: image with block overlay -->
+  <section class="col-span-5 panel rounded-lg p-4 min-h-[600px]">
+    <div class="font-semibold mb-2 flex items-center justify-between">
+      <span>4 · Image + Block Overlay (M4)</span>
+      <div class="flex items-center gap-2 text-xs text-slate-400">
+        <label class="flex items-center gap-1"><input type="checkbox" x-model="showBoxes"> boxes</label>
+        <label class="flex items-center gap-1"><input type="checkbox" x-model="showLabels"> labels</label>
+      </div>
+    </div>
+    <div class="relative inline-block" x-ref="canvas">
+      <template x-if="imageURL">
+        <img :src="imageURL" @load="onImgLoad($event)" class="max-w-full rounded border border-[var(--line)]" />
+      </template>
+      <template x-if="!imageURL">
+        <div class="h-[480px] flex items-center justify-center text-slate-500 text-sm">no image loaded</div>
+      </template>
+      <template x-if="showBoxes && result">
+        <template x-for="b in result.omnivision.blocks" :key="b.block_id">
+          <div class="blockbox"
+               :style="boxStyle(b)"
+               :title="`${b.type} (${Math.round(b.confidence*100)}%)`">
+            <span x-show="showLabels" x-text="b.type"></span>
+          </div>
+        </template>
+      </template>
+    </div>
+    <div class="mt-3 grid grid-cols-2 gap-2 text-xs">
+      <div class="pill rounded p-2">
+        <div class="text-slate-400">resolution</div>
+        <div class="mono" x-text="result ? `${result.omnivision.metadata.resolution.width}×${result.omnivision.metadata.resolution.height}` : '—'"></div>
+      </div>
+      <div class="pill rounded p-2">
+        <div class="text-slate-400">aspect</div>
+        <div class="mono" x-text="result?.omnivision.metadata.aspect_ratio ?? '—'"></div>
+      </div>
+      <div class="pill rounded p-2">
+        <div class="text-slate-400">blocks</div>
+        <div class="mono" x-text="result?.omnivision.blocks.length ?? '—'"></div>
+      </div>
+      <div class="pill rounded p-2">
+        <div class="text-slate-400">focus / balance</div>
+        <div class="mono" x-text="result ? `${result.omnivision.composition.focus} · ${result.omnivision.composition.balance}` : '—'"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: scores + palette + agent trace -->
+  <section class="col-span-4 space-y-4">
+
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2">5 · Quality Score (M9)</div>
+      <template x-if="result">
+        <div class="space-y-2">
+          <template x-for="[k,v] in scoreEntries()" :key="k">
+            <div>
+              <div class="flex justify-between text-xs">
+                <span x-text="k.replace('_',' ')"></span>
+                <span class="mono" x-text="v.toFixed(3)"></span>
+              </div>
+              <div class="h-2 bg-[#0a0f1c] rounded mt-1">
+                <div class="h-2 rounded"
+                     :style="`width:${v*100}%; background:${v>=0.7?'#4ade80':v>=0.4?'#facc15':'#f87171'}`"></div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </template>
+      <div x-show="!result" class="text-xs text-slate-500">run pipeline to see scores</div>
+    </div>
+
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2">6 · Palette (M4 colors)</div>
+      <template x-if="result">
+        <div>
+          <div class="flex gap-1 mb-2">
+            <template x-for="c in result.omnivision.colors.palette" :key="c">
+              <div class="flex-1 h-12 rounded" :style="`background:${c}`" :title="c"></div>
+            </template>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <div class="pill rounded p-2">
+              <div class="text-slate-400">primary</div>
+              <div class="flex items-center gap-2"><div class="w-3 h-3 rounded" :style="`background:${result.omnivision.colors.primary}`"></div><span class="mono" x-text="result.omnivision.colors.primary"></span></div>
+            </div>
+            <div class="pill rounded p-2">
+              <div class="text-slate-400">secondary</div>
+              <div class="flex items-center gap-2"><div class="w-3 h-3 rounded" :style="`background:${result.omnivision.colors.secondary}`"></div><span class="mono" x-text="result.omnivision.colors.secondary"></span></div>
+            </div>
+            <div class="pill rounded p-2">
+              <div class="text-slate-400">accent</div>
+              <div class="flex items-center gap-2"><div class="w-3 h-3 rounded" :style="`background:${result.omnivision.colors.accent}`"></div><span class="mono" x-text="result.omnivision.colors.accent"></span></div>
+            </div>
+          </div>
+          <div class="text-xs text-slate-400 mt-2">
+            contrast <span class="mono" x-text="result.omnivision.colors.contrast_ratio"></span> ·
+            sat <span class="mono" x-text="result.omnivision.colors.saturation"></span> ·
+            bright <span class="mono" x-text="result.omnivision.colors.brightness"></span>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2">7 · Agent Trace (M2)</div>
+      <template x-if="result">
+        <div class="text-xs mono space-y-1">
+          <template x-for="t in result.agent_trace" :key="t.agent">
+            <div class="flex justify-between">
+              <span :class="t.ok ? 'text-emerald-300' : 'text-rose-400'" x-text="(t.ok?'✓ ':'✗ ') + t.agent"></span>
+              <span class="text-slate-400" x-text="t.duration_ms+'ms'"></span>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2">8 · Debug (M10)</div>
+      <template x-if="result?.debug?.retry_required">
+        <div class="text-xs">
+          <div class="text-rose-400" x-text="result.debug.error"></div>
+          <div class="text-slate-300 mt-1">root: <span x-text="result.debug.root_cause"></span></div>
+          <div class="text-slate-300">fix: <span x-text="result.debug.fix_strategy"></span></div>
+        </div>
+      </template>
+      <template x-if="result && !result.debug?.retry_required">
+        <div class="text-xs text-emerald-300">✓ no retry needed</div>
+      </template>
+    </div>
+
+  </section>
+
+  <!-- BOTTOM: raw JSON -->
+  <section class="col-span-12 panel rounded-lg p-4">
+    <details>
+      <summary class="font-semibold flex items-center justify-between gap-3">
+        <span>9 · Raw Module-5 JSON (click to expand)</span>
+        <button
+          type="button"
+          @click.stop.prevent="copyRawJSON()"
+          :disabled="!result"
+          :class="result ? 'hover:border-[var(--accent)] hover:text-[var(--accent)]' : 'opacity-40 cursor-not-allowed'"
+          class="text-xs mono px-2 py-1 rounded border border-[var(--line)] bg-[#0a0f1c] transition-colors"
+          x-text="copyState === 'copied' ? '✓ copied' : (copyState === 'error' ? '✗ failed' : '📋 copy')">
+        </button>
+      </summary>
+      <pre class="mono text-xs mt-3 max-h-96 overflow-auto scroll-thin" x-text="result ? JSON.stringify(result.omnivision, null, 2) : '—'"></pre>
+    </details>
+  </section>
+
+</main>
+
+<script>
+function omni() {
+  return {
+    file: null, imageURL: null,
+    category: "unknown",
+    running: false, errorMsg: "",
+    result: null, stats: {}, health: "?",
+    copyState: "idle",
+    showBoxes: true, showLabels: true,
+    imgEl: null, imgScale: 1,
+
+    async boot() {
+      try {
+        const h = await fetch("/api/health").then(r=>r.json());
+        this.health = h.status;
+      } catch(e) { this.health = "down"; }
+      await this.refreshStats();
+    },
+    async refreshStats() {
+      try { this.stats = await fetch("/api/stats").then(r=>r.json()); } catch(e) {}
+    },
+    onFile(e) {
+      this.file = e.target.files[0];
+      this.imageURL = this.file ? URL.createObjectURL(this.file) : null;
+      this.result = null; this.errorMsg = "";
+    },
+    onImgLoad(e) {
+      this.imgEl = e.target;
+      this.imgScale = e.target.clientWidth / e.target.naturalWidth;
+    },
+    boxStyle(b) {
+      const s = this.imgScale || 1;
+      const colors = {
+        headline:'#4ea6ff', subtitle:'#7dd3fc', cta:'#f87171',
+        logo:'#facc15', character:'#a48bff', product:'#fb923c',
+        background:'#64748b', decoration:'#94a3b8',
+      };
+      const c = colors[b.type] || '#94a3b8';
+      return `left:${b.x*s}px; top:${b.y*s}px; width:${b.width*s}px; height:${b.height*s}px; border-color:${c}; color:${c};`;
+    },
+    groupedChecklist() {
+      if (!this.result) return [];
+      const map = {};
+      for (const it of this.result.checklist) {
+        (map[it.section] ??= []).push(it);
+      }
+      return Object.entries(map).map(([name, items]) => ({name, items}));
+    },
+    scoreEntries() {
+      if (!this.result?.quality) return [];
+      const q = this.result.quality;
+      return [
+        ["final_score", q.final_score],
+        ["completeness", q.completeness],
+        ["accuracy", q.accuracy],
+        ["layout_consistency", q.layout_consistency],
+        ["visual_similarity", q.visual_similarity],
+        ["usability", q.usability],
+      ];
+    },
+    async copyRawJSON() {
+      if (!this.result) return;
+      const text = JSON.stringify(this.result.omnivision, null, 2);
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+        this.copyState = "copied";
+      } catch (e) {
+        this.copyState = "error";
+      }
+      setTimeout(() => { this.copyState = "idle"; }, 1500);
+    },
+    async analyze() {
+      if (!this.file) return;
+      this.running = true; this.errorMsg = "";
+      try {
+        const fd = new FormData();
+        fd.append("file", this.file);
+        fd.append("category", this.category);
+        const r = await fetch("/api/analyze", { method:"POST", body: fd });
+        if (!r.ok) {
+          const t = await r.text();
+          throw new Error(t || ("HTTP " + r.status));
+        }
+        this.result = await r.json();
+        await this.refreshStats();
+      } catch (e) {
+        this.errorMsg = String(e.message || e);
+      } finally {
+        this.running = false;
+      }
+    },
+  };
+}
+</script>
+</body>
+</html>
