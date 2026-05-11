@@ -145,12 +145,29 @@ class ChecklistItem(BaseModel):
     done: bool
 
 
+class SimilarityReport(BaseModel):
+    """Module 7 output — comparison against the nearest neighbor in memory."""
+    neighbor_id: Optional[str] = None
+    neighbor_filename: Optional[str] = None
+    neighbor_category: Optional[str] = None
+    top_neighbors: List[Dict[str, Any]] = Field(default_factory=list)
+    SSIM: Optional[float] = None
+    LPIPS: Optional[float] = None
+    CLIP: Optional[float] = None
+    OCR_match: Optional[float] = None
+    layout_overlap: Optional[float] = None
+    pose_similarity: Optional[float] = None
+    palette_similarity: Optional[float] = None
+    note: Optional[str] = None
+
+
 class PipelineResult(BaseModel):
     """Top-level response from the orchestrator."""
     job_id: str
     checklist: List[ChecklistItem]
     omnivision: Optional[OmnivisionJSON] = None
     quality: Optional[QualityScore] = None
+    similarity: Optional[SimilarityReport] = None
     debug: Optional[DebugReport] = None
     agent_trace: List[Dict[str, Any]] = Field(default_factory=list)
     error: Optional[str] = None

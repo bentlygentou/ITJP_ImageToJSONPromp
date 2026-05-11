@@ -21,6 +21,19 @@
   pre { white-space: pre-wrap; word-break: break-word; }
   .scroll-thin::-webkit-scrollbar { width:8px; height:8px; }
   .scroll-thin::-webkit-scrollbar-thumb { background:#2a3a5e; border-radius:4px; }
+  /* JSON tree viewer */
+  .jt-details { margin-left: 0.75rem; }
+  .jt-summary { cursor: pointer; user-select: none; list-style: none; }
+  .jt-summary::-webkit-details-marker { display:none; }
+  .jt-summary::before { content:'▸'; display:inline-block; width:0.75rem; color:#64748b; transition: transform .1s ease; }
+  details[open] > .jt-summary::before { transform: rotate(90deg); }
+  .jt-key { color:#7dd3fc; }
+  .jt-str { color:#fcd34d; }
+  .jt-num { color:#a48bff; }
+  .jt-bool { color:#f87171; }
+  .jt-null { color:#64748b; font-style:italic; }
+  .jt-leaf { padding-left: 0.75rem; }
+  .jt-meta { color:#475569; }
 </style>
 </head>
 <body x-data="omni()" x-init="boot()">
@@ -52,7 +65,7 @@
         <div class="text-sm" x-text="file ? file.name : 'Click or drop an image (PNG/JPG, ≤20MB)'"></div>
         <div class="text-xs text-slate-400 mt-1">Banner / Landing / Social / Poster / Packaging</div>
       </label>
-      <select x-model="category" class="mt-2 w-full bg-[#0a0f1c] border border-[var(--line)] rounded px-2 py-1 text-sm">
+      <select x-model="category" @change="refreshStats()" class="mt-2 w-full bg-[#0a0f1c] border border-[var(--line)] rounded px-2 py-1 text-sm">
         <option value="unknown">category…</option>
         <option value="banner">banner</option>
         <option value="landing">landing</option>
@@ -85,10 +98,16 @@
     </div>
 
     <div class="panel rounded-lg p-4">
-      <div class="font-semibold mb-2">3 · Dashboard (M13)</div>
-      <div class="text-xs text-slate-400">total images</div>
+      <div class="font-semibold mb-2 flex items-center justify-between">
+        <span>3 · Dashboard (M13)</span>
+        <span class="text-[10px] uppercase tracking-wide text-slate-400 mono"
+              x-text="'scope: ' + (stats.category ?? 'all')"></span>
+      </div>
+      <div class="text-xs text-slate-400"
+           x-text="stats.category ? ('images · ' + stats.category) : 'total images'"></div>
       <div class="text-2xl mono" x-text="stats.total_images ?? 0"></div>
-      <div class="mt-3 text-xs text-slate-400">block-type histogram</div>
+      <div class="mt-3 text-xs text-slate-400"
+           x-text="stats.category ? ('block-type histogram · ' + stats.category) : 'block-type histogram'"></div>
       <div class="space-y-1 mt-1">
         <template x-for="[t, n] in Object.entries(stats.block_type_histogram ?? {})" :key="t">
           <div class="flex items-center gap-2 text-xs">
@@ -103,50 +122,92 @@
     </div>
   </section>
 
-  <!-- MIDDLE: image with block overlay -->
-  <section class="col-span-5 panel rounded-lg p-4 min-h-[600px]">
-    <div class="font-semibold mb-2 flex items-center justify-between">
-      <span>4 · Image + Block Overlay (M4)</span>
-      <div class="flex items-center gap-2 text-xs text-slate-400">
-        <label class="flex items-center gap-1"><input type="checkbox" x-model="showBoxes"> boxes</label>
-        <label class="flex items-center gap-1"><input type="checkbox" x-model="showLabels"> labels</label>
+  <!-- MIDDLE: image with block overlay + reconstruction -->
+  <section class="col-span-5 space-y-4">
+
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2 flex items-center justify-between flex-wrap gap-2">
+        <span>4 · Image + Block Overlay (M4)</span>
+        <div class="flex items-center gap-2 text-xs text-slate-400 flex-wrap">
+          <label class="flex items-center gap-1"><input type="checkbox" x-model="showBoxes"> boxes</label>
+          <label class="flex items-center gap-1"><input type="checkbox" x-model="showLabels"> labels</label>
+          <label class="flex items-center gap-1"><input type="checkbox" x-model="showFill"> fill</label>
+          <label class="flex items-center gap-1"><input type="checkbox" x-model="showHeatmap"> heatmap</label>
+          <label class="flex items-center gap-1"><input type="checkbox" x-model="showDepth"> depth</label>
+        </div>
       </div>
-    </div>
-    <div class="relative inline-block" x-ref="canvas">
-      <template x-if="imageURL">
-        <img :src="imageURL" @load="onImgLoad($event)" class="max-w-full rounded border border-[var(--line)]" />
-      </template>
-      <template x-if="!imageURL">
-        <div class="h-[480px] flex items-center justify-center text-slate-500 text-sm">no image loaded</div>
-      </template>
-      <template x-if="showBoxes && result">
-        <template x-for="b in result.omnivision.blocks" :key="b.block_id">
-          <div class="blockbox"
-               :style="boxStyle(b)"
-               :title="`${b.type} (${Math.round(b.confidence*100)}%)`">
-            <span x-show="showLabels" x-text="b.type"></span>
-          </div>
+      <div class="relative inline-block" x-ref="canvas">
+        <template x-if="imageURL">
+          <img :src="imageURL" @load="onImgLoad($event)" class="max-w-full rounded border border-[var(--line)]" />
         </template>
+        <template x-if="!imageURL">
+          <div class="h-[480px] flex items-center justify-center text-slate-500 text-sm">no image loaded</div>
+        </template>
+        <template x-if="(showBoxes || showFill || showHeatmap || showDepth) && result">
+          <template x-for="b in result.omnivision.blocks" :key="b.block_id">
+            <div class="blockbox"
+                 :style="overlayStyle(b)"
+                 :title="`${b.type} (${Math.round(b.confidence*100)}%) · z=${b.z_index}`">
+              <span x-show="showLabels" x-text="b.type"></span>
+            </div>
+          </template>
+        </template>
+      </div>
+      <div class="mt-3 grid grid-cols-2 gap-2 text-xs">
+        <div class="pill rounded p-2">
+          <div class="text-slate-400">resolution</div>
+          <div class="mono" x-text="result ? `${result.omnivision.metadata.resolution.width}×${result.omnivision.metadata.resolution.height}` : '—'"></div>
+        </div>
+        <div class="pill rounded p-2">
+          <div class="text-slate-400">aspect</div>
+          <div class="mono" x-text="result?.omnivision.metadata.aspect_ratio ?? '—'"></div>
+        </div>
+        <div class="pill rounded p-2">
+          <div class="text-slate-400">blocks</div>
+          <div class="mono" x-text="result?.omnivision.blocks.length ?? '—'"></div>
+        </div>
+        <div class="pill rounded p-2">
+          <div class="text-slate-400">focus / balance</div>
+          <div class="mono" x-text="result ? `${result.omnivision.composition.focus} · ${result.omnivision.composition.balance}` : '—'"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- side-by-side: original vs JSON reconstruction -->
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2 flex items-center justify-between">
+        <span>11 · Reconstruction (from Module-5 JSON)</span>
+        <span class="text-xs text-slate-400">blocks rendered from coordinates · regen pending SDXL wire-up</span>
+      </div>
+      <template x-if="result">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <div class="text-xs text-slate-400 mb-1">original</div>
+            <div class="relative w-full rounded border border-[var(--line)] overflow-hidden bg-[#0a0f1c]"
+                 :style="`aspect-ratio:${result.omnivision.metadata.resolution.width}/${result.omnivision.metadata.resolution.height}`">
+              <template x-if="imageURL">
+                <img :src="imageURL" class="absolute inset-0 w-full h-full object-contain" />
+              </template>
+            </div>
+          </div>
+          <div>
+            <div class="text-xs text-slate-400 mb-1">JSON reconstruction</div>
+            <div class="relative w-full rounded border border-[var(--line)] overflow-hidden"
+                 :style="`aspect-ratio:${result.omnivision.metadata.resolution.width}/${result.omnivision.metadata.resolution.height}; background:${result.omnivision.colors.dominant}`">
+              <template x-for="b in result.omnivision.blocks" :key="b.block_id">
+                <div class="absolute flex items-center justify-center text-[10px] mono font-semibold"
+                     :style="reconstructStyle(b)"
+                     :title="b.type">
+                  <span class="truncate px-1" x-text="b.type"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
       </template>
+      <div x-show="!result" class="text-xs text-slate-500">run pipeline to see reconstruction</div>
     </div>
-    <div class="mt-3 grid grid-cols-2 gap-2 text-xs">
-      <div class="pill rounded p-2">
-        <div class="text-slate-400">resolution</div>
-        <div class="mono" x-text="result ? `${result.omnivision.metadata.resolution.width}×${result.omnivision.metadata.resolution.height}` : '—'"></div>
-      </div>
-      <div class="pill rounded p-2">
-        <div class="text-slate-400">aspect</div>
-        <div class="mono" x-text="result?.omnivision.metadata.aspect_ratio ?? '—'"></div>
-      </div>
-      <div class="pill rounded p-2">
-        <div class="text-slate-400">blocks</div>
-        <div class="mono" x-text="result?.omnivision.blocks.length ?? '—'"></div>
-      </div>
-      <div class="pill rounded p-2">
-        <div class="text-slate-400">focus / balance</div>
-        <div class="mono" x-text="result ? `${result.omnivision.composition.focus} · ${result.omnivision.composition.balance}` : '—'"></div>
-      </div>
-    </div>
+
   </section>
 
   <!-- RIGHT: scores + palette + agent trace -->
@@ -220,6 +281,69 @@
     </div>
 
     <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2 flex items-center justify-between">
+        <span>12 · Similarity (M7)</span>
+        <span class="text-[10px] text-slate-400 mono" x-text="result?.similarity?.note ?? ''"></span>
+      </div>
+      <template x-if="result?.similarity">
+        <div class="text-xs space-y-1">
+          <template x-if="result.similarity.neighbor_id">
+            <div class="pill rounded p-2 mb-2">
+              <div class="text-slate-400">nearest neighbor</div>
+              <div class="mono break-all" x-text="result.similarity.neighbor_filename || result.similarity.neighbor_id"></div>
+              <div class="text-slate-500 text-[10px]"
+                   x-text="'cat: ' + (result.similarity.neighbor_category ?? '—')"></div>
+            </div>
+          </template>
+          <template x-for="[k, v] in similarityEntries()" :key="k">
+            <div>
+              <div class="flex justify-between text-xs">
+                <span x-text="k"></span>
+                <span class="mono"
+                      :class="v === null ? 'text-slate-500' : ''"
+                      x-text="v === null ? 'n/a' : v.toFixed(3)"></span>
+              </div>
+              <div class="h-1.5 bg-[#0a0f1c] rounded mt-1" x-show="v !== null">
+                <div class="h-1.5 rounded"
+                     :style="`width:${(v ?? 0)*100}%; background:${(v ?? 0)>=0.7?'#4ade80':(v ?? 0)>=0.4?'#facc15':'#f87171'}`"></div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </template>
+      <div x-show="!result?.similarity" class="text-xs text-slate-500">run pipeline to see similarity</div>
+    </div>
+
+    <div class="panel rounded-lg p-4">
+      <div class="font-semibold mb-2 flex items-center justify-between">
+        <span>13 · Nearest Neighbors (M12 memory)</span>
+        <button @click="loadNeighbors()" :disabled="!result"
+                :class="result ? 'hover:border-[var(--accent)]' : 'opacity-40 cursor-not-allowed'"
+                class="text-xs mono px-2 py-0.5 rounded border border-[var(--line)] bg-[#0a0f1c]">↻ load</button>
+      </div>
+      <template x-if="neighbors.length === 0">
+        <div class="text-xs text-slate-500">no neighbors yet — analyze more images of the same family</div>
+      </template>
+      <div class="space-y-2">
+        <template x-for="n in neighbors" :key="n.id">
+          <div class="pill rounded p-2 text-xs">
+            <div class="flex justify-between">
+              <span class="mono truncate" x-text="n.filename || n.id"></span>
+              <span class="mono" x-text="n.similarity.toFixed(3)"></span>
+            </div>
+            <div class="flex items-center gap-1 mt-1">
+              <template x-for="c in (n.palette || []).slice(0,6)" :key="c">
+                <div class="h-3 flex-1 rounded" :style="`background:${c}`" :title="c"></div>
+              </template>
+            </div>
+            <div class="text-slate-400 text-[10px] mt-1"
+                 x-text="'cat: ' + (n.category ?? '—') + ' · score: ' + (n.final_score?.toFixed?.(2) ?? '—')"></div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <div class="panel rounded-lg p-4">
       <div class="font-semibold mb-2">8 · Debug (M10)</div>
       <template x-if="result?.debug?.retry_required">
         <div class="text-xs">
@@ -235,21 +359,66 @@
 
   </section>
 
-  <!-- BOTTOM: raw JSON -->
+  <!-- BOTTOM: timeline + JSON -->
   <section class="col-span-12 panel rounded-lg p-4">
-    <details>
+    <div class="font-semibold mb-3">14 · Pipeline Timeline (M14)</div>
+    <template x-if="result?.agent_trace?.length">
+      <div class="space-y-1">
+        <div class="grid grid-cols-12 text-[10px] text-slate-400 mono mb-1">
+          <span class="col-span-3">agent</span>
+          <span class="col-span-6">action</span>
+          <span class="col-span-2">bar</span>
+          <span class="col-span-1 text-right">ms</span>
+        </div>
+        <template x-for="t in result.agent_trace" :key="t.agent">
+          <div class="grid grid-cols-12 items-center text-xs gap-2">
+            <span class="col-span-3 mono"
+                  :class="t.ok ? 'text-emerald-300' : 'text-rose-400'"
+                  x-text="(t.ok?'✓ ':'✗ ') + t.agent"></span>
+            <span class="col-span-6 text-slate-300 truncate" x-text="t.action || '—'"></span>
+            <div class="col-span-2 h-2 bg-[#0a0f1c] rounded">
+              <div class="h-2 bg-[var(--accent)] rounded"
+                   :style="`width:${timelineBarWidth(t.duration_ms)}%`"></div>
+            </div>
+            <span class="col-span-1 text-right mono text-slate-400" x-text="t.duration_ms"></span>
+          </div>
+        </template>
+        <div class="text-[10px] text-slate-500 mt-2 mono"
+             x-text="'total: ' + traceTotalMs() + 'ms · agents: ' + result.agent_trace.length"></div>
+      </div>
+    </template>
+    <div x-show="!result?.agent_trace?.length" class="text-xs text-slate-500">run pipeline to see timeline</div>
+  </section>
+
+  <section class="col-span-12 panel rounded-lg p-4">
+    <details open>
       <summary class="font-semibold flex items-center justify-between gap-3">
-        <span>9 · Raw Module-5 JSON (click to expand)</span>
-        <button
-          type="button"
-          @click.stop.prevent="copyRawJSON()"
-          :disabled="!result"
-          :class="result ? 'hover:border-[var(--accent)] hover:text-[var(--accent)]' : 'opacity-40 cursor-not-allowed'"
-          class="text-xs mono px-2 py-1 rounded border border-[var(--line)] bg-[#0a0f1c] transition-colors"
-          x-text="copyState === 'copied' ? '✓ copied' : (copyState === 'error' ? '✗ failed' : '📋 copy')">
-        </button>
+        <span>9 · Module-5 JSON Tree (M5)</span>
+        <span class="flex items-center gap-2">
+          <button type="button"
+                  @click.stop.prevent="toggleTreeAll(true)"
+                  :disabled="!result"
+                  :class="result ? 'hover:border-[var(--accent)]' : 'opacity-40 cursor-not-allowed'"
+                  class="text-xs mono px-2 py-1 rounded border border-[var(--line)] bg-[#0a0f1c]">expand all</button>
+          <button type="button"
+                  @click.stop.prevent="toggleTreeAll(false)"
+                  :disabled="!result"
+                  :class="result ? 'hover:border-[var(--accent)]' : 'opacity-40 cursor-not-allowed'"
+                  class="text-xs mono px-2 py-1 rounded border border-[var(--line)] bg-[#0a0f1c]">collapse all</button>
+          <button type="button"
+                  @click.stop.prevent="copyRawJSON()"
+                  :disabled="!result"
+                  :class="result ? 'hover:border-[var(--accent)] hover:text-[var(--accent)]' : 'opacity-40 cursor-not-allowed'"
+                  class="text-xs mono px-2 py-1 rounded border border-[var(--line)] bg-[#0a0f1c] transition-colors"
+                  x-text="copyState === 'copied' ? '✓ copied' : (copyState === 'error' ? '✗ failed' : '📋 copy')"></button>
+        </span>
       </summary>
-      <pre class="mono text-xs mt-3 max-h-96 overflow-auto scroll-thin" x-text="result ? JSON.stringify(result.omnivision, null, 2) : '—'"></pre>
+      <div class="mt-3 max-h-[480px] overflow-auto scroll-thin">
+        <template x-if="result">
+          <div class="text-xs mono" x-html="renderJSONTree(result.omnivision, '$')"></div>
+        </template>
+        <div x-show="!result" class="text-xs text-slate-500">—</div>
+      </div>
     </details>
   </section>
 
@@ -264,7 +433,17 @@ function omni() {
     result: null, stats: {}, health: "?",
     copyState: "idle",
     showBoxes: true, showLabels: true,
+    showFill: false, showHeatmap: false, showDepth: false,
     imgEl: null, imgScale: 1,
+    neighbors: [],
+
+    // palette for block types — reused by all overlays so the legend is stable
+    typeColors: {
+      headline:'#4ea6ff', subtitle:'#7dd3fc', cta:'#f87171',
+      logo:'#facc15', character:'#a48bff', product:'#fb923c',
+      background:'#64748b', decoration:'#94a3b8',
+      pricing:'#34d399', button:'#fb7185', card:'#22d3ee', overlay:'#e879f9',
+    },
 
     async boot() {
       try {
@@ -274,26 +453,143 @@ function omni() {
       await this.refreshStats();
     },
     async refreshStats() {
-      try { this.stats = await fetch("/api/stats").then(r=>r.json()); } catch(e) {}
+      try {
+        const url = "/api/stats?category=" + encodeURIComponent(this.category || "");
+        this.stats = await fetch(url).then(r=>r.json());
+      } catch(e) {}
     },
     onFile(e) {
       this.file = e.target.files[0];
       this.imageURL = this.file ? URL.createObjectURL(this.file) : null;
-      this.result = null; this.errorMsg = "";
+      this.result = null; this.errorMsg = ""; this.neighbors = [];
     },
     onImgLoad(e) {
       this.imgEl = e.target;
       this.imgScale = e.target.clientWidth / e.target.naturalWidth;
     },
-    boxStyle(b) {
+    typeColor(t) { return this.typeColors[t] || '#94a3b8'; },
+    overlayStyle(b) {
       const s = this.imgScale || 1;
-      const colors = {
-        headline:'#4ea6ff', subtitle:'#7dd3fc', cta:'#f87171',
-        logo:'#facc15', character:'#a48bff', product:'#fb923c',
-        background:'#64748b', decoration:'#94a3b8',
-      };
-      const c = colors[b.type] || '#94a3b8';
-      return `left:${b.x*s}px; top:${b.y*s}px; width:${b.width*s}px; height:${b.height*s}px; border-color:${c}; color:${c};`;
+      const c = this.typeColor(b.type);
+      let fillAlpha = 0.0;
+      let fill = 'transparent';
+
+      if (this.showHeatmap) {
+        // larger block + higher confidence = hotter
+        const W = this.result?.omnivision.metadata.resolution.width || 1;
+        const H = this.result?.omnivision.metadata.resolution.height || 1;
+        const areaFrac = (b.width * b.height) / (W * H);
+        const intensity = Math.min(1.0, areaFrac * 4 + (b.confidence || 0) * 0.4);
+        // red→yellow→green ramp; encode in HSL
+        const hue = (1.0 - intensity) * 60;  // 60=yellow, 0=red, etc.
+        fill = `hsl(${hue}, 90%, 50%)`;
+        fillAlpha = 0.35 + intensity * 0.35;
+      } else if (this.showDepth) {
+        const maxZ = Math.max(1, ...(this.result?.omnivision.blocks ?? []).map(x => x.z_index));
+        const t = (b.z_index || 0) / maxZ;
+        // foreground blue → background red
+        const hue = 220 - t * 220;
+        fill = `hsl(${hue}, 80%, 55%)`;
+        fillAlpha = 0.35;
+      } else if (this.showFill) {
+        fill = c;
+        fillAlpha = 0.25;
+      }
+
+      const borderColor = this.showBoxes ? c : 'transparent';
+      const bg = fillAlpha > 0
+        ? `background:${fill}; opacity:${(0.6 + fillAlpha * 0.4).toFixed(2)};`
+        : 'background:transparent;';
+      return `left:${b.x*s}px; top:${b.y*s}px; width:${b.width*s}px; height:${b.height*s}px; border-color:${borderColor}; color:${c}; ${bg}`;
+    },
+
+    // backwards-compat alias for callers that still use boxStyle (none currently, kept defensive)
+    boxStyle(b) { return this.overlayStyle(b); },
+
+    reconstructStyle(b) {
+      const W = this.result?.omnivision.metadata.resolution.width || 1;
+      const H = this.result?.omnivision.metadata.resolution.height || 1;
+      const c = this.typeColor(b.type);
+      const left = (b.x / W) * 100;
+      const top = (b.y / H) * 100;
+      const w = (b.width / W) * 100;
+      const h = (b.height / H) * 100;
+      return `left:${left}%; top:${top}%; width:${w}%; height:${h}%; background:${c}; opacity:0.85; color:#0a0f1c; border:1px solid rgba(255,255,255,0.15); z-index:${b.z_index || 0};`;
+    },
+
+    similarityEntries() {
+      const s = this.result?.similarity;
+      if (!s) return [];
+      return [
+        ["SSIM", s.SSIM],
+        ["palette_similarity", s.palette_similarity],
+        ["layout_overlap", s.layout_overlap],
+        ["LPIPS (n/a)", s.LPIPS],
+        ["CLIP (n/a)", s.CLIP],
+        ["OCR_match (n/a)", s.OCR_match],
+      ];
+    },
+
+    timelineBarWidth(ms) {
+      const all = (this.result?.agent_trace ?? []).map(t => t.duration_ms || 0);
+      const max = Math.max(1, ...all);
+      return Math.max(2, (ms / max) * 100);
+    },
+    traceTotalMs() {
+      return (this.result?.agent_trace ?? []).reduce((s, t) => s + (t.duration_ms || 0), 0);
+    },
+
+    async loadNeighbors() {
+      if (!this.result) return;
+      try {
+        const r = await fetch(`/api/memory/similar/${this.result.job_id}?k=5`);
+        if (!r.ok) { this.neighbors = []; return; }
+        const data = await r.json();
+        this.neighbors = data.neighbors || [];
+      } catch(e) { this.neighbors = []; }
+    },
+
+    // -- JSON tree --
+    renderJSONTree(value, path) {
+      return this._renderNode(value, path, true);
+    },
+    _renderNode(v, path, isRoot) {
+      if (v === null) return `<span class="jt-null">null</span>`;
+      if (typeof v === 'string') return `<span class="jt-str">"${this._esc(v)}"</span>`;
+      if (typeof v === 'number') return `<span class="jt-num">${v}</span>`;
+      if (typeof v === 'boolean') return `<span class="jt-bool">${v}</span>`;
+      if (Array.isArray(v)) {
+        if (v.length === 0) return `<span class="jt-meta">[ ]</span>`;
+        const inner = v.map((item, i) => {
+          const child = this._renderNode(item, `${path}[${i}]`, false);
+          const isObj = (item !== null && typeof item === 'object');
+          if (isObj) {
+            return `<details ${isRoot ? 'open' : ''} class="jt-details"><summary class="jt-summary"><span class="jt-key">[${i}]</span> <span class="jt-meta">${Array.isArray(item) ? `Array(${item.length})` : `Object{${Object.keys(item).length}}`}</span></summary>${child}</details>`;
+          }
+          return `<div class="jt-leaf"><span class="jt-key">[${i}]</span> ${child}</div>`;
+        }).join('');
+        return inner;
+      }
+      // object
+      const keys = Object.keys(v);
+      if (keys.length === 0) return `<span class="jt-meta">{ }</span>`;
+      return keys.map(k => {
+        const child = v[k];
+        const isObj = (child !== null && typeof child === 'object');
+        if (isObj) {
+          const summary = `<span class="jt-key">${this._esc(k)}</span> <span class="jt-meta">${Array.isArray(child) ? `Array(${child.length})` : `Object{${Object.keys(child).length}}`}</span>`;
+          return `<details ${isRoot ? 'open' : ''} class="jt-details"><summary class="jt-summary">${summary}</summary>${this._renderNode(child, `${path}.${k}`, false)}</details>`;
+        }
+        return `<div class="jt-leaf"><span class="jt-key">${this._esc(k)}</span>: ${this._renderNode(child, `${path}.${k}`, false)}</div>`;
+      }).join('');
+    },
+    _esc(s) {
+      return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    },
+    toggleTreeAll(open) {
+      this.$nextTick(() => {
+        document.querySelectorAll('.jt-details').forEach(d => { d.open = open; });
+      });
     },
     groupedChecklist() {
       if (!this.result) return [];
@@ -351,6 +647,7 @@ function omni() {
         }
         this.result = await r.json();
         await this.refreshStats();
+        await this.loadNeighbors();
       } catch (e) {
         this.errorMsg = String(e.message || e);
       } finally {

@@ -5,7 +5,28 @@ import time
 from typing import Dict, Any
 
 from . import agents, db
-from .schemas import PipelineResult
+from .schemas import PipelineResult, SimilarityReport
+
+
+# Human-readable summary of what each agent is responsible for. Surfaced in
+# the agent_trace so the UI timeline can show "Action" without each agent
+# having to emit telemetry of its own.
+_AGENT_ACTIONS: Dict[str, str] = {
+    "RequirementAnalyst": "parse user goal + constraints",
+    "PlanningAgent": "build execution plan",
+    "ImageAnalyzer": "OCR / edges / palette / blocks",
+    "LayoutParser": "grid + symmetry + spacing",
+    "TypographyAgent": "typography hints per block",
+    "ColorAnalysis": "primary / secondary / accent palette",
+    "SegmentationAgent": "depth-layer separation",
+    "JSONBuilder": "assemble Module-5 JSON",
+    "StatisticsAgent": "block-type histogram + palette stats",
+    "SimilarityAgent": "nearest-neighbor SSIM + IoU",
+    "RegenerationAgent": "SDXL/Flux regenerate (stub)",
+    "Validator": "compute completeness / accuracy / final score",
+    "DebugAgent": "diagnose weakest dimension",
+    "ImprovementAgent": "suggest fixes",
+}
 
 
 def run(image_bytes: bytes, filename: str, category: str = "unknown") -> PipelineResult:
@@ -26,6 +47,8 @@ def run(image_bytes: bytes, filename: str, category: str = "unknown") -> Pipelin
             ctx[store_key] = out
         trace.append({
             "agent": name,
+            "action": _AGENT_ACTIONS.get(name, ""),
+            "started_ms": int(t0 * 1000),
             "duration_ms": int((time.time() - t0) * 1000),
             "ok": True,
         })
@@ -84,11 +107,15 @@ def run(image_bytes: bytes, filename: str, category: str = "unknown") -> Pipelin
     except Exception as e:
         trace.append({"agent": "MemoryAgent", "ok": False, "error": str(e)})
 
+    similarity = ctx.get("similarity")
+    sim_report = SimilarityReport(**similarity) if isinstance(similarity, dict) else None
+
     return PipelineResult(
         job_id=job_id,
         checklist=checklist,
         omnivision=ctx["omnivision"],
         quality=ctx["quality"],
+        similarity=sim_report,
         debug=ctx["debug"],
         agent_trace=trace,
     )

@@ -1,0 +1,357 @@
+{
+  "job_id": "4fb6feb721db",
+  "checklist": [
+    {
+      "section": "REQUIREMENT",
+      "label": "Goal identified",
+      "done": true
+    },
+    {
+      "section": "REQUIREMENT",
+      "label": "Input validated",
+      "done": true
+    },
+    {
+      "section": "REQUIREMENT",
+      "label": "Constraints identified",
+      "done": true
+    },
+    {
+      "section": "REQUIREMENT",
+      "label": "Output format defined",
+      "done": true
+    },
+    {
+      "section": "EXECUTION",
+      "label": "Subtasks generated",
+      "done": true
+    },
+    {
+      "section": "EXECUTION",
+      "label": "Agents assigned",
+      "done": true
+    },
+    {
+      "section": "EXECUTION",
+      "label": "Pipeline initialized",
+      "done": true
+    },
+    {
+      "section": "EXECUTION",
+      "label": "Intermediate outputs stored",
+      "done": true
+    },
+    {
+      "section": "VALIDATION",
+      "label": "Output structure validated",
+      "done": true
+    },
+    {
+      "section": "VALIDATION",
+      "label": "Similarity checked",
+      "done": true
+    },
+    {
+      "section": "VALIDATION",
+      "label": "OCR checked",
+      "done": true
+    },
+    {
+      "section": "VALIDATION",
+      "label": "Layout consistency checked",
+      "done": true
+    },
+    {
+      "section": "DEBUG",
+      "label": "Errors detected",
+      "done": true
+    },
+    {
+      "section": "DEBUG",
+      "label": "Root cause identified",
+      "done": true
+    },
+    {
+      "section": "DEBUG",
+      "label": "Retry executed",
+      "done": false
+    },
+    {
+      "section": "DEBUG",
+      "label": "Validation passed",
+      "done": true
+    }
+  ],
+  "omnivision": {
+    "metadata": {
+      "id": "4fb6feb721db",
+      "category": "landing",
+      "designer": null,
+      "approved_by": null,
+      "created_date": "2026-05-11T06:29:47.890961+00:00",
+      "aspect_ratio": "851:1280",
+      "resolution": {
+        "width": 851,
+        "height": 1280
+      }
+    },
+    "layout": {
+      "grid": "freeform",
+      "spacing_consistency": 1.0,
+      "symmetry_score": 0.521,
+      "negative_space_ratio": 0.791,
+      "block_count": 7
+    },
+    "typography": {
+      "headline": {
+        "font_family": "sans-serif",
+        "font_weight": 800,
+        "alignment": "center",
+        "outline": true,
+        "shadow": true,
+        "tracking": 0.0,
+        "line_height": 1.1
+      }
+    },
+    "colors": {
+      "primary": "#680f04",
+      "secondary": "#d9c4b9",
+      "accent": "#bf5c23",
+      "palette": [
+        "#220804",
+        "#680f04",
+        "#615227",
+        "#bd9170",
+        "#d9c4b9",
+        "#bf5c23"
+      ],
+      "dominant": "#220804",
+      "contrast_ratio": 7.56,
+      "saturation": 0.768,
+      "brightness": 0.265
+    },
+    "effects": {
+      "glow": false,
+      "bloom": false,
+      "particles": false,
+      "reflections": false,
+      "shadow_softness": 0.153,
+      "blur_amount": 0.103,
+      "glassmorphism": false
+    },
+    "subject": {
+      "pose": null,
+      "face_angle": null,
+      "lighting": "moody",
+      "camera_angle": null,
+      "emotion": null,
+      "body_position": null
+    },
+    "composition": {
+      "focus": "center",
+      "balance": "asymmetrical",
+      "depth_layers": 5,
+      "visual_hierarchy": [
+        "character",
+        "headline",
+        "logo",
+        "decoration",
+        "logo"
+      ]
+    },
+    "blocks": [
+      {
+        "block_id": "blk_00",
+        "type": "character",
+        "x": 0.0,
+        "y": 181.0,
+        "width": 851.0,
+        "height": 1070.0,
+        "z_index": 0,
+        "confidence": 1.0
+      },
+      {
+        "block_id": "blk_01",
+        "type": "headline",
+        "x": 39.0,
+        "y": 112.0,
+        "width": 316.0,
+        "height": 45.0,
+        "z_index": 1,
+        "confidence": 0.08742472091656875
+      },
+      {
+        "block_id": "blk_02",
+        "type": "logo",
+        "x": 39.0,
+        "y": 57.0,
+        "width": 133.0,
+        "height": 45.0,
+        "z_index": 2,
+        "confidence": 0.03813528202115159
+      },
+      {
+        "block_id": "blk_03",
+        "type": "decoration",
+        "x": 445.0,
+        "y": 130.0,
+        "width": 145.0,
+        "height": 99.0,
+        "z_index": 3,
+        "confidence": 0.02525521445358402
+      },
+      {
+        "block_id": "blk_04",
+        "type": "logo",
+        "x": 39.0,
+        "y": 172.0,
+        "width": 103.0,
+        "height": 43.0,
+        "z_index": 4,
+        "confidence": 0.02096797884841363
+      },
+      {
+        "block_id": "blk_06",
+        "type": "decoration",
+        "x": 162.0,
+        "y": 172.0,
+        "width": 57.0,
+        "height": 42.0,
+        "z_index": 6,
+        "confidence": 0.01618500293772033
+      },
+      {
+        "block_id": "blk_07",
+        "type": "logo",
+        "x": 89.0,
+        "y": 1028.0,
+        "width": 37.0,
+        "height": 72.0,
+        "z_index": 7,
+        "confidence": 0.010474809048178614
+      }
+    ],
+    "depth_map": {
+      "available": true,
+      "layers": 5,
+      "method": "heuristic_edge_band"
+    },
+    "embeddings": {
+      "style_vector": [
+        0.8440861105918884,
+        0.06518673151731491,
+        0.035319190472364426,
+        0.06501327455043793,
+        0.013606241904199123,
+        0.009967907331883907,
+        0.002921096049249172,
+        0.1230584904551506,
+        0.07713503390550613,
+        0.05771585926413536,
+        0.05059242621064186,
+        0.3941362202167511,
+        0.2291613221168518,
+        0.14210520684719086,
+        0.08454843610525131,
+        0.12376455217599869
+      ],
+      "dim": 16,
+      "method": "hsv_histogram_16d"
+    },
+    "metrics": {
+      "sharpness": 0.00991,
+      "noise_level": 0.03817,
+      "ocr_confidence": 0.0,
+      "text_density": 0.0558,
+      "edge_density": 0.1124
+    }
+  },
+  "quality": {
+    "completeness": 1.0,
+    "accuracy": 0.63,
+    "layout_consistency": 0.76,
+    "visual_similarity": 1.0,
+    "usability": 0.824,
+    "final_score": 0.824
+  },
+  "debug": {
+    "error": "",
+    "root_cause": "",
+    "affected_module": "",
+    "fix_strategy": "",
+    "retry_required": false
+  },
+  "agent_trace": [
+    {
+      "agent": "RequirementAnalyst",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "PlanningAgent",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "ImageAnalyzer",
+      "duration_ms": 1064,
+      "ok": true
+    },
+    {
+      "agent": "LayoutParser",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "TypographyAgent",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "ColorAnalysis",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "SegmentationAgent",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "JSONBuilder",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "StatisticsAgent",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "SimilarityAgent",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "RegenerationAgent",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "Validator",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "DebugAgent",
+      "duration_ms": 0,
+      "ok": true
+    },
+    {
+      "agent": "ImprovementAgent",
+      "duration_ms": 0,
+      "ok": true
+    }
+  ],
+  "error": null
+}

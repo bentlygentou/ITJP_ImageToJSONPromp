@@ -173,18 +173,45 @@ def _ensure_init() -> None:
         _initialized = True
 
 
-def stats_summary() -> Dict[str, Any]:
+def stats_summary(category: Optional[str] = None) -> Dict[str, Any]:
+    """Dashboard aggregation. Pass `category` to scope counts to that bucket only.
+
+    `category` matches the stored `images.category` exactly; `None` means "all".
+    """
     _ensure_init()
     with _connect() as c:
-        total = c.execute("SELECT COUNT(*) AS n FROM images").fetchone()["n"]
-        avg = c.execute("SELECT AVG(final_score) AS a FROM analysis").fetchone()["a"] or 0
+        # Always compute the per-category breakdown across the whole table so the
+        # selector remains useful even when a single bucket is in focus.
         by_cat = c.execute(
             "SELECT category, COUNT(*) AS n FROM images GROUP BY category"
         ).fetchall()
-        block_types = c.execute(
-            "SELECT type, COUNT(*) AS n FROM blocks GROUP BY type ORDER BY n DESC"
-        ).fetchall()
+
+        if category:
+            total = c.execute(
+                "SELECT COUNT(*) AS n FROM images WHERE category=?", (category,)
+            ).fetchone()["n"]
+            avg = c.execute(
+                """SELECT AVG(a.final_score) AS a
+                   FROM analysis a JOIN images i ON i.id = a.image_id
+                   WHERE i.category=?""",
+                (category,),
+            ).fetchone()["a"] or 0
+            block_types = c.execute(
+                """SELECT b.type, COUNT(*) AS n
+                   FROM blocks b JOIN images i ON i.id = b.image_id
+                   WHERE i.category=?
+                   GROUP BY b.type ORDER BY n DESC""",
+                (category,),
+            ).fetchall()
+        else:
+            total = c.execute("SELECT COUNT(*) AS n FROM images").fetchone()["n"]
+            avg = c.execute("SELECT AVG(final_score) AS a FROM analysis").fetchone()["a"] or 0
+            block_types = c.execute(
+                "SELECT type, COUNT(*) AS n FROM blocks GROUP BY type ORDER BY n DESC"
+            ).fetchall()
+
         return {
+            "category": category,
             "total_images": total,
             "average_final_score": round(float(avg), 3),
             "categories": {r["category"] or "unknown": r["n"] for r in by_cat},

@@ -5,11 +5,17 @@ returns a structured dict. The orchestrator (orchestrator.py) chains them.
 """
 from __future__ import annotations
 from datetime import datetime, timezone
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
+import io
 import uuid
 import math
+import os
+
+import numpy as np
+from PIL import Image
 
 from . import analyzer as ana
+from . import vector_store
 from .schemas import (
     OmnivisionJSON, Metadata, Resolution, LayoutMeta, TypographyEntry,
     Colors, Effects, Subject, Composition, Block, DepthMap, Embeddings,
@@ -201,14 +207,115 @@ def statistics_agent(ctx: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-# -------------------- Module 7 — Similarity (stub for single-image case) --------------------
-def similarity_agent(ctx: Dict[str, Any]) -> Dict[str, float]:
-    # No regenerated image yet — return self-similarity of 1.0 placeholders.
+# -------------------- Module 7 — Similarity --------------------
+def _iou(a: Dict[str, float], b: Dict[str, float]) -> float:
+    ax1, ay1, ax2, ay2 = a["x"], a["y"], a["x"] + a["width"], a["y"] + a["height"]
+    bx1, by1, bx2, by2 = b["x"], b["y"], b["x"] + b["width"], b["y"] + b["height"]
+    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
+    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
+    inter = iw * ih
+    if inter <= 0:
+        return 0.0
+    area_a = max(0.0, (ax2 - ax1)) * max(0.0, (ay2 - ay1))
+    area_b = max(0.0, (bx2 - bx1)) * max(0.0, (by2 - by1))
+    union = area_a + area_b - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _ssim_compare(img_bytes: bytes, neighbor_path: Optional[str]) -> Optional[float]:
+    if not neighbor_path or not os.path.exists(neighbor_path):
+        return None
+    try:
+        from skimage.metrics import structural_similarity as ssim
+        cur = Image.open(io.BytesIO(img_bytes)).convert("L").resize((256, 256), Image.BILINEAR)
+        nei = Image.open(neighbor_path).convert("L").resize((256, 256), Image.BILINEAR)
+        val = float(ssim(np.array(cur), np.array(nei), data_range=255))
+        return round(max(0.0, min(1.0, val)), 3)
+    except Exception:
+        return None
+
+
+def similarity_agent(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """Compare current asset against nearest neighbor in vector memory.
+
+    When the memory is empty, returns a `no_neighbor` envelope so the validator
+    knows similarity is not informative yet. Real metrics computed:
+      - palette_similarity (cosine of HSV-histogram style vector)
+      - layout_overlap (avg best-match IoU over normalized blocks)
+      - SSIM (grayscale 256×256 of original vs neighbor source image)
+    LPIPS / CLIP / OCR_match / pose_similarity require heavier models (torch,
+    CLIP, OCR backend) and are surfaced as null instead of fake 1.0s.
+    """
+    om: OmnivisionJSON = ctx["omnivision"]
+    style_vec = om.embeddings.style_vector
+    neighbors = vector_store.query_similar(style_vec, k=3, exclude_id=ctx["job_id"])
+
+    if not neighbors:
+        return {
+            "neighbor_id": None,
+            "neighbor_filename": None,
+            "neighbor_category": None,
+            "top_neighbors": [],
+            "SSIM": None,
+            "LPIPS": None,
+            "CLIP": None,
+            "OCR_match": None,
+            "layout_overlap": None,
+            "pose_similarity": None,
+            "palette_similarity": None,
+            "note": "memory empty — first asset of its kind",
+        }
+
+    top = neighbors[0]
+    meta = top["metadata"]
+    palette_sim = max(0.0, min(1.0, top["similarity"]))
+
+    # Compute layout overlap on normalized coordinates.
+    cur_w = float(om.metadata.resolution.width or 1.0)
+    cur_h = float(om.metadata.resolution.height or 1.0)
+    cur_norm = [{
+        "x": b.x / cur_w, "y": b.y / cur_h,
+        "width": b.width / cur_w, "height": b.height / cur_h,
+    } for b in om.blocks]
+    neighbor_blocks = meta.get("blocks_norm", [])
+    layout_iou = _bare_layout_iou(cur_norm, neighbor_blocks)
+
+    ssim_val = _ssim_compare(ctx["image_bytes"], meta.get("source_path"))
+
     return {
-        "SSIM": 1.0, "LPIPS": 0.0, "CLIP": 1.0,
-        "OCR_match": 1.0, "layout_overlap": 1.0,
-        "pose_similarity": 1.0, "palette_similarity": 1.0,
+        "neighbor_id": top["id"],
+        "neighbor_filename": meta.get("filename"),
+        "neighbor_category": meta.get("category"),
+        "top_neighbors": neighbors,
+        "SSIM": ssim_val,
+        "LPIPS": None,
+        "CLIP": None,
+        "OCR_match": None,
+        "layout_overlap": round(layout_iou, 3),
+        "pose_similarity": None,
+        "palette_similarity": round(palette_sim, 3),
     }
+
+
+def _bare_layout_iou(a_norm: List[Dict[str, float]], b_norm: List[Dict[str, float]]) -> float:
+    """Greedy best-match IoU over already-normalized block lists."""
+    if not a_norm or not b_norm:
+        return 0.0
+    used = set()
+    scores: List[float] = []
+    for a in a_norm:
+        best, best_i = 0.0, -1
+        for i, b in enumerate(b_norm):
+            if i in used:
+                continue
+            v = _iou(a, b)
+            if v > best:
+                best, best_i = v, i
+        if best_i >= 0:
+            used.add(best_i)
+            scores.append(best)
+    return float(np.mean(scores)) if scores else 0.0
 
 
 # -------------------- Module 8 — Regeneration (stub) --------------------
@@ -239,8 +346,22 @@ def validator(ctx: Dict[str, Any]) -> QualityScore:
     # Layout consistency: combine spacing + symmetry
     layout_consistency = round((r.spacing_consistency * 0.5 + r.symmetry_score * 0.5), 3)
 
-    # Visual similarity is 1.0 since we did not regenerate (no comparison)
-    visual_similarity = 1.0
+    # Visual similarity: derived from neighbor comparison if available.
+    # SSIM is the most faithful structural signal; fall back to palette cosine
+    # if SSIM was not computable (no source image on disk for the neighbor).
+    sim = ctx.get("similarity", {}) or {}
+    ssim_v = sim.get("SSIM")
+    palette_v = sim.get("palette_similarity")
+    layout_v = sim.get("layout_overlap")
+    if ssim_v is not None:
+        visual_similarity = float(ssim_v)
+    elif palette_v is not None and layout_v is not None:
+        visual_similarity = round(0.6 * palette_v + 0.4 * layout_v, 3)
+    elif palette_v is not None:
+        visual_similarity = float(palette_v)
+    else:
+        # No memory yet — abstain rather than inflate. 0.5 is a neutral signal.
+        visual_similarity = 0.5
 
     # Usability: contrast + brightness mid-band
     cr_score = min(1.0, om.colors.contrast_ratio / 7.0)

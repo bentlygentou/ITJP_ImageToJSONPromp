@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import orchestrator, db
+from . import orchestrator, db, vector_store
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "frontend"
@@ -59,6 +59,40 @@ async def analyze(
     out_path = OUTPUTS / f"{result.job_id}.json"
     out_path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
 
+    # Upsert into vector memory so future runs can compare against this one.
+    # Blocks are stored normalized (0-1) so neighbors of different resolutions
+    # remain comparable.
+    if result.omnivision is not None:
+        om = result.omnivision
+        w = float(om.metadata.resolution.width or 1.0)
+        h = float(om.metadata.resolution.height or 1.0)
+        blocks_norm = [
+            {
+                "type": b.type,
+                "x": b.x / w, "y": b.y / h,
+                "width": b.width / w, "height": b.height / h,
+            }
+            for b in om.blocks
+        ]
+        try:
+            vector_store.upsert(
+                image_id=result.job_id,
+                vector=om.embeddings.style_vector,
+                metadata={
+                    "filename": file.filename,
+                    "category": category,
+                    "source_path": str(saved),
+                    "primary": om.colors.primary,
+                    "palette": om.colors.palette,
+                    "final_score": (result.quality.final_score if result.quality else 0.0),
+                    "blocks_norm": blocks_norm,
+                    "created_at": om.metadata.created_date,
+                },
+            )
+        except Exception:
+            # Vector store failures must not break the API response.
+            pass
+
     return JSONResponse(result.model_dump())
 
 
@@ -76,9 +110,10 @@ def image_detail(image_id: str):
 
 
 @app.get("/api/stats")
-def stats():
-    """Module 13 — dashboard overview."""
-    return db.stats_summary()
+def stats(category: Optional[str] = None):
+    """Module 13 — dashboard overview. Pass ?category= to scope counts."""
+    cat = (category or "").strip() or None
+    return db.stats_summary(category=cat)
 
 
 @app.get("/api/inputs/{image_id}")
@@ -87,6 +122,32 @@ def raw_input(image_id: str):
     if not matches:
         raise HTTPException(status_code=404, detail="raw input not found")
     return FileResponse(matches[0])
+
+
+@app.get("/api/memory/stats")
+def memory_stats():
+    """How many entries the vector memory currently holds."""
+    return {"count": vector_store.count()}
+
+
+@app.get("/api/memory/similar/{image_id}")
+def memory_similar(image_id: str, k: int = 5):
+    """Top-k nearest neighbors by style-vector cosine for a stored image."""
+    neighbors = vector_store.query_by_id(image_id, k=k)
+    # Strip large fields (raw vector, source_path) from public response.
+    public = []
+    for n in neighbors:
+        meta = n.get("metadata", {})
+        public.append({
+            "id": n["id"],
+            "similarity": n["similarity"],
+            "filename": meta.get("filename"),
+            "category": meta.get("category"),
+            "primary": meta.get("primary"),
+            "palette": meta.get("palette", []),
+            "final_score": meta.get("final_score"),
+        })
+    return {"image_id": image_id, "neighbors": public}
 
 
 # Serve the single-page frontend at root.
